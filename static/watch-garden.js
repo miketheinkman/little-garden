@@ -88,7 +88,11 @@
   function display(tile) {
     const frame = tile.frame;
     const direct = fresh(tile);
-    const status = direct ? "Live · Direct" : "Live · Server relay";
+    let status = "Live · Server relay";
+    if (direct) status = tile.peer.stunUrl ? "Live · Direct (STUN-assisted)" : "Live · Direct";
+    else if (window.RTCPeerConnection && tile.source && !tile.needsRelay) {
+      status = tile.usingStun ? "Connecting · Trying STUN" : "Connecting · Trying local network";
+    }
     const state = frame && direct && tile.direct.scene === frame.scene ? tile.direct : frame?.state;
     const result = frame?.celebration || state?.celebration;
     if (result && frame.scene !== tile.seen && !tile.nextSuccess) {
@@ -111,22 +115,32 @@
       show(tile, null, direct ? status : "Waiting for an open garden");
     }
   }
+  function failedAttempt(tile) {
+    const tryStun = !tile.usingStun && Boolean(room.dataset.stun);
+    stopPeer(tile);
+    tile.usingStun = tryStun;
+    tile.retryAfter = tryStun ? 0 : performance.now() + 30000;
+    if (!tryStun) tile.needsRelay = true;
+  }
+
   function connect(tile, source) {
     if (tile.source !== source) {
       stopPeer(tile);
       tile.source = source;
       tile.retryAfter = 0;
+      tile.usingStun = false;
+      tile.needsRelay = false;
     }
     if (!source || !window.RTCPeerConnection || tile.hidden) return;
     const now = performance.now();
     if (tile.peer && !fresh(tile) &&
-        (tile.direct || now - tile.peer.started > 7500)) {
-      stopPeer(tile);
-      tile.retryAfter = now + 10000;
+        (tile.direct || tile.peer.pc.connectionState === "failed" ||
+         now - tile.peer.started > (tile.usingStun ? 16000 : 7500))) {
+      failedAttempt(tile);
     }
     if (tile.peer || now < tile.retryAfter) return;
     try {
-      const peer = new GardenPeer(gardenPeerId());
+      const peer = new GardenPeer(gardenPeerId(), tile.usingStun ? room.dataset.stun : "");
       tile.peer = peer;
       peer.offer(data => {
         if (tile.peer !== peer || !tile.frame || tile.hidden || document.hidden || !data || typeof data !== "object") return;
@@ -143,18 +157,21 @@
           retry: data.retry === "1", count: bound(data.count, 12), percent: bound(data.percent, 100),
           x: data.x == null ? null : bound(data.x, 100), y: data.y == null ? null : bound(data.y, 100)
         };
+        tile.needsRelay = false;
         tile.received = performance.now();
         display(tile);
-      }).catch(() => { if (tile.peer === peer) { stopPeer(tile); tile.retryAfter = performance.now() + 10000; } });
-    } catch { tile.retryAfter = now + 10000; }
+      }).catch(() => { if (tile.peer === peer) failedAttempt(tile); });
+    } catch { failedAttempt(tile); }
   }
   function signal(tile) {
     const current = {scene: tile.frame?.scene, seen: tile.seen};
+    current.pending = Boolean(window.RTCPeerConnection && !tile.needsRelay &&
+                              (tile.peer || !tile.frame || tile.source));
     if (!tile.peer) return current;
-    return {...current, id: tile.peer.id, source: tile.source, direct: Boolean(fresh(tile)),
+    return {...current, id: tile.peer.id, source: tile.source, tier: tile.usingStun ? "stun" : "local", direct: Boolean(fresh(tile)),
             offer: tile.peer.pc.remoteDescription ? "" : tile.peer.sdp};
   }
-  function receive(tile, frame, reply) {
+  function receive(tile, frame, reply, offeredId) {
     const success = frame?.success;
     if (frame?.reuse && frame.source === tile.frame?.source && frame.scene === tile.frame.scene) {
       frame = {...tile.frame, ...frame};
@@ -171,10 +188,10 @@
       connect(tile, "");
     }
     const peer = tile.peer;
-    if (reply?.answer && peer && !peer.pc.remoteDescription && !peer.applying) {
+    if (reply?.answer && peer && peer.id === offeredId && !peer.pc.remoteDescription && !peer.applying) {
       peer.applying = true;
       peer.pc.setRemoteDescription({type: "answer", sdp: reply.answer}).catch(() => {
-        if (tile.peer === peer) { stopPeer(tile); tile.retryAfter = performance.now() + 10000; }
+        if (tile.peer === peer) failedAttempt(tile);
       });
     }
     display(tile);
@@ -184,6 +201,7 @@
     if (!accessDenied && fresh(tile) && performance.now() - tile.lastFrameAt < 6000) return;
     clearCelebrations(tile);
     stopPeer(tile);
+    tile.source = null;
     tile.frame = null;
     show(tile, null, "Connection lost · reconnecting");
   }
@@ -216,7 +234,7 @@
       if (request.signal.aborted) return;
       visible.forEach(tile => {
         const frame = data.children[tile.dataset.child];
-        receive(tile, frame, data.signals?.[tile.dataset.child]);
+        receive(tile, frame, data.signals?.[tile.dataset.child], signals[tile.dataset.child].id);
       });
     } catch {
       if (!request.signal.aborted) visible.forEach(tile => disconnected(tile));
@@ -231,6 +249,7 @@
       if (tile.hidden || document.hidden) {
         clearCelebrations(tile);
         stopPeer(tile);
+        tile.source = null;
         tile.frame = null;
       }
       if (tile.frame) display(tile);

@@ -2,6 +2,7 @@
 import json
 import re
 
+from django.conf import settings
 from django.core.cache import caches
 
 LEASE = 8
@@ -28,7 +29,8 @@ def viewer_signal(child_id, source, signal):
     live = caches["coview"]
     peer = signal.get("id")
     matched = token(source) and token(peer) and signal.get("source") == source
-    if not matched or signal.get("direct") is not True:
+    pending = signal.get("pending") is True and (matched or peer is None)
+    if not pending and not (matched and signal.get("direct") is True):
         # A second viewer can need the relay while another is connected directly.
         live.set(f"relay:{child_id}", True, 3)
     if not matched:
@@ -38,7 +40,10 @@ def viewer_signal(child_id, source, signal):
     answer = live.get(f"{prefix}:answer:{peer}")
     if not answer and description(signal.get("offer")):
         # One short offer slot per learner. Unanswered viewers retry on their next poll.
-        live.add(f"{prefix}:offer", {"id": peer, "sdp": signal["offer"]}, 2)
+        offer = {"id": peer, "sdp": signal["offer"]}
+        if signal.get("tier") == "stun" and settings.COVIEW_STUN_URL:
+            offer["stun"] = settings.COVIEW_STUN_URL
+        live.add(f"{prefix}:offer", offer, 2)
     return {"answer": answer} if answer and signal.get("offer") else {}
 
 

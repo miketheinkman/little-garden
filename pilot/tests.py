@@ -874,6 +874,7 @@ class CoViewTests(TestCase):
         self.assertIsNone(watch())
         self.assertEqual(self.device.post(self.share, payload).status_code, 404)
 
+    @override_settings(COVIEW_STUN_URL="stun:discovery.example.org:3478")
     def test_peer_match_is_scoped_to_the_live_page_and_viewer(self):
         import json
         from django.core.cache import caches
@@ -899,6 +900,23 @@ class CoViewTests(TestCase):
         self.assertIsNone(caches["coview"].get(f"frame:{key}")["state"])
         poll()  # Another parent tab needs relayed data.
         self.assertTrue(send()["relay"])
+
+        # A new attempt uses a fresh id, and only the operator supplies its STUN URL.
+        new_peer = "e"*32
+        caches["coview"].delete(f"rtc:{key}:{source}:offer")
+        caches["coview"].delete(f"relay:{key}")
+        poll(id=new_peer, source=source, tier="stun", pending=True, offer=sdp, stun="stun:untrusted.example")
+        negotiation = send(metadata="1")
+        self.assertEqual(negotiation["offer"], {"id": new_peer, "sdp": sdp, "stun": "stun:discovery.example.org:3478"})
+        self.assertFalse(negotiation["relay"])
+        self.assertTrue(poll(id=new_peer, source=source, pending=True, scene=f"{self.row.pk}:0")["children"][key]["reuse"])
+        poll()  # A relay-only viewer still gets frames during someone else's STUN attempt.
+        self.assertTrue(send()["relay"])
+        with override_settings(COVIEW_STUN_URL=""):
+            caches["coview"].delete(f"rtc:{key}:{source}:offer")
+            poll(id=new_peer, source=source, tier="stun", offer=sdp)
+            self.assertNotIn("stun", send()["offer"])
+
 
 class LessonThemeTests(TestCase):
     def test_every_theme_preserves_round_structure_and_playable_targets(self):

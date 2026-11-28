@@ -1,12 +1,13 @@
-// Offers and answers include the browser's gathered host candidates. No external ICE service.
+// Each attempt has its own id and exchanges gathered candidates in one offer and answer.
 function gardenPeerId() {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
 }
 
 class GardenPeer {
-  constructor(id) {
+  constructor(id, stunUrl = "") {
     this.id = id;
-    this.pc = new RTCPeerConnection({iceServers: []});
+    this.stunUrl = stunUrl;
+    this.pc = new RTCPeerConnection({iceServers: stunUrl ? [{urls: stunUrl}] : []});
     this.channel = null;
     this.sdp = "";
     this.started = performance.now();
@@ -23,7 +24,7 @@ class GardenPeer {
           resolve();
         };
         const check = () => { if (pc.iceGatheringState === "complete") finish(); };
-        const timer = setTimeout(finish, 2000);
+        const timer = setTimeout(finish, this.stunUrl ? 4000 : 2000);
         pc.addEventListener("icegatheringstatechange", check);
         check();
       });

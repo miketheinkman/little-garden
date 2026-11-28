@@ -41,6 +41,7 @@ services:
       db:
         condition: service_healthy
     environment:
+      GARDEN_COVIEW_STUN_URL: ${GARDEN_COVIEW_STUN_URL-stun:stun.cloudflare.com:3478}
       GARDEN_PUBLIC_HOST: ${GARDEN_PUBLIC_HOST:?set the public hostname}
       GARDEN_SECRET_KEY: ${GARDEN_SECRET_KEY:?set the application signing key}
       GARDEN_DB_HOST: db

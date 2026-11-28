@@ -31,10 +31,10 @@
     const offer = result.offer;
     if (!offer || peers.has(offer.id) || peers.size >= 16) return;
     try {
-      const peer = new GardenPeer(offer.id);
+      const peer = new GardenPeer(offer.id, offer.stun);
       peers.set(peer.id, peer);
       if (!frameTimer) frameTimer = setInterval(directFrames, 120);
-      peer.answer(offer.sdp).catch(() => closePeer(peer.id));
+      peer.answer(offer.sdp).catch(() => { if (peers.get(peer.id) === peer) closePeer(peer.id); });
     } catch { /* The server relay stays available. */ }
   }
   function directFrames() {
@@ -95,6 +95,9 @@
     for (const peer of peers.values()) {
       if (peer.sdp && peer.channel?.readyState !== "open") {
         data.answer = JSON.stringify({id: peer.id, sdp: peer.sdp});
+        // Rotate unconnected answers so one slow viewer cannot starve the next.
+        peers.delete(peer.id);
+        peers.set(peer.id, peer);
         break;
       }
     }

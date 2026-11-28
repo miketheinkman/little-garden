@@ -1,6 +1,7 @@
 """A household can see the latest visible garden screen while its viewer is open."""
 import re
 
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.core.cache import caches
 from django.http import Http404, HttpResponseBadRequest, JsonResponse
@@ -23,7 +24,7 @@ LEASE_SECONDS = matchmaker.LEASE
 @login_required
 def room(request):
     children = Learner.objects.filter(parent=request.user).order_by("pk")
-    return render(request, "coview.html", {"children": children})
+    return render(request, "coview.html", {"children": children, "stun_url": settings.COVIEW_STUN_URL})
 
 
 def lesson_state(kind, data):
@@ -129,7 +130,8 @@ def current_frame(child, signal):
     source = frame.get("source", "")
     scene = f"{row.pk}:{step}"
     reply = {"source": source, "scene": scene, **(result if isinstance(result, dict) else {"celebration": result})}
-    if source and signal.get("source") == source and signal.get("direct") is True and signal.get("scene") == scene:
+    peer_path = signal.get("direct") is True or signal.get("pending") is True
+    if source and signal.get("source") == source and peer_path and signal.get("scene") == scene:
         return {**reply, "reuse": True}
     return {**reply, "html": lesson_html(row, step), "state": frame["state"]}
 

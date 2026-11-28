@@ -4,8 +4,8 @@
 <a href="/">Family garden</a>
 <h1>Watch live</h1>
 {% if children %}
-<p>Open a learner’s garden on another device or in a separate browser profile. Their lesson will appear here as they play.</p>
-<div id="live-room" data-url="{% url 'coview_watch' %}" data-token="{{ csrf_token }}">
+<p>Open a learner’s garden on another device or in a separate browser profile. Their lesson will appear here as they play. Each tile tries a local connection{% if stun_url %}, then a direct connection using network address discovery (STUN){% endif %}, before using the server relay.</p>
+<div id="live-room" data-stun="{{ stun_url }}" data-url="{% url 'coview_watch' %}" data-token="{{ csrf_token }}">
 <label for="live-select">Show</label>
 <select id="live-select" disabled>
 {% if children|length > 1 %}<option value="all">All learners together</option>{% endif %}
@@ -25,7 +25,7 @@
 <script defer src="{% static 'garden-tools.js' %}?v=family-round2"></script>
 <script defer src="{% static 'harvest.js' %}?v=family-round2"></script>
 <script defer src="{% static 'trace-shapes.js' %}?v=family-round2"></script>
-<script defer src="{% static 'garden-peer.js' %}"></script>
-<script defer src="{% static 'answer-note.js' %}?v=20261122c"></script><script defer src="{% static 'watch-garden.js' %}?v=family-review1"></script>
+<script defer src="{% static 'garden-peer.js' %}?v=stun1"></script>
+<script defer src="{% static 'answer-note.js' %}?v=20261122c"></script><script defer src="{% static 'watch-garden.js' %}?v=stun1"></script>
 {% else %}<p>Add a learner in the Family garden to watch their lessons here.</p>{% endif %}
 {% endblock %}

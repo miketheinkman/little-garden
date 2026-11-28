@@ -108,3 +108,8 @@ INVITE_REQUEST_RECIPIENTS = [
 STRIPE_LIVE_ONE_TIME_LINK = os.environ.get("GARDEN_STRIPE_LIVE_ONE_TIME_LINK", "").strip()
 STRIPE_CUSTOMER_PORTAL_LINK = os.environ.get("GARDEN_STRIPE_CUSTOMER_PORTAL_LINK", "").strip()
 STRIPE_LIVE_MONTHLY_LINK = os.environ.get("GARDEN_STRIPE_LIVE_MONTHLY_LINK", "").strip()
+
+# Contacted only after a host-only co-view attempt fails. An empty value disables STUN.
+COVIEW_STUN_URL = os.environ.get("GARDEN_COVIEW_STUN_URL", "stun:stun.cloudflare.com:3478").strip()
+if COVIEW_STUN_URL and not COVIEW_STUN_URL.startswith("stun:"):
+    raise ValueError("GARDEN_COVIEW_STUN_URL must be a stun: URL or empty.")

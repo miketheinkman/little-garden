@@ -1959,6 +1959,7 @@ class VisualReview(StaticLiveServerTestCase):
                         expect(kid.get_by_text("Step 2 of 3", exact=True)).to_be_visible()
                     browser.close()
 
+    @override_settings(COVIEW_STUN_URL="stun:127.0.0.1:3478")
     def test_family_co_view(self):
         from django.core.cache import caches
         fern = Learner.objects.get(pk=self.child_id)
@@ -1990,6 +1991,11 @@ class VisualReview(StaticLiveServerTestCase):
                             relay_only = size == "phone" and theme == "light"
                             if (index == 1 and size == "phone") or (index == 2 and relay_only):
                                 context.add_init_script("window.RTCPeerConnection = undefined")
+                            if index == 2 and size == "desktop" and theme == "light":
+                                context.add_init_script("""window.peerConfigs = [];
+                                  window.RTCPeerConnection = class extends RTCPeerConnection {
+                                    constructor(config) { super(config); window.peerConfigs.push(config.iceServers); }
+                                  };""")
                             contexts.append(context)
                             context.add_cookies([{"name": "sessionid", "value": cookie, "url": self.live_server_url}])
                             pages.append(context.new_page())
@@ -2008,7 +2014,7 @@ class VisualReview(StaticLiveServerTestCase):
                             expect(painter.locator("#live-presence")).to_contain_text("watching along")
                             painter.locator("#board").press("Space")
                             typist.locator('input[name="answer"]').fill("sun")
-                            expect(ash_tile.locator("output")).to_have_text("sun")
+                            expect(ash_tile.locator("output")).to_have_text("sun", timeout=15000)
                             board = fern_tile.locator("canvas")
                             expect(board).to_be_visible()
                             viewer.wait_for_function(
@@ -2038,6 +2044,17 @@ class VisualReview(StaticLiveServerTestCase):
                                     expect(ash_tile.locator("output")).to_have_text("direct only")
                                 self.assertTrue(posts)
                                 self.assertFalse(any("typed" in parse_qs(body or "") for body in posts))
+                                self.assertEqual(ash_tile.evaluate("tile => tile.peer.pc.getConfiguration().iceServers"), [])
+                                # Drop the first channel, then inspect both ends of the second negotiation.
+                                ash_tile.evaluate("tile => tile.peer.close()")
+                                expect(ash_tile.locator(".live-status")).to_have_text("Live · Direct (STUN-assisted)", timeout=22000)
+                                self.assertEqual(ash_tile.evaluate("tile => tile.peer.pc.getConfiguration().iceServers[0].urls"),
+                                                 ["stun:127.0.0.1:3478"])
+                                self.assertEqual(typist.evaluate("window.peerConfigs"), [[], [{"urls": "stun:127.0.0.1:3478"}]])
+                                typist.locator('input[name="answer"]').fill("second direct")
+                                expect(ash_tile.locator("output")).to_have_text("second direct")
+                                self.assertFalse(any("typed" in parse_qs(body or "") for body in posts))
+                                self.capture(viewer, "coview-stun-direct")
                                 ash_tile.evaluate("tile => tile.peer.close()")
                                 typist.locator('input[name="answer"]').fill("relay works")
                                 expect(ash_tile.locator(".live-status")).to_have_text("Live · Server relay")
@@ -2579,4 +2596,36 @@ class VisualReview(StaticLiveServerTestCase):
                         expect(icon).to_have_css("width", "18px")
                         expect(icon).to_have_css("height", "18px")
                         self.assertTrue(icon.evaluate("(svg) => getComputedStyle(svg).fill === getComputedStyle(svg).color"))
+            browser.close()
+
+    @override_settings(COVIEW_STUN_URL="stun:127.0.0.1:3478")
+    def test_coview_two_failed_attempts_use_relay(self):
+        child = Learner.objects.get(pk=self.child_id)
+        typing = assign_lesson(child, "signs-v1", variation=0)
+        family = Client()
+        family.force_login(child.parent)
+        parent_cookie = family.cookies["sessionid"].value
+        device = Client()
+        device.force_login(child.parent)
+        device.post(reverse("manage", args=[child.pk]), {"action": "play"})
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(executable_path=os.getenv("PLAYWRIGHT_CHROME_PATH"))
+            viewer = browser.new_page()
+            viewer.context.add_cookies([{"name": "sessionid", "value": parent_cookie, "url": self.live_server_url}])
+            viewer.add_init_script("""window.attempts = [];
+              window.RTCPeerConnection = class extends RTCPeerConnection {
+                async createOffer() {
+                  window.attempts.push(this.getConfiguration().iceServers.map(server => server.urls));
+                  throw new Error("Connection unavailable in this test");
+                }
+              };""")
+            learner = browser.new_page()
+            learner.context.add_cookies([{"name": "sessionid", "value": device.cookies["sessionid"].value,
+                                         "url": self.live_server_url}])
+            viewer.goto(self.live_server_url + reverse("coview"))
+            learner.goto(self.live_server_url + reverse("play", args=[typing.pk]))
+            learner.locator('input[name="answer"]').fill("relay only")
+            expect(viewer.locator(".live-status")).to_have_text("Live · Server relay", timeout=15000)
+            expect(viewer.locator(".live-scene output")).to_have_text("relay only", timeout=8000)
+            self.assertEqual(viewer.evaluate("window.attempts"), [[], [["stun:127.0.0.1:3478"]]])
             browser.close()
