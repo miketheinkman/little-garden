@@ -2,6 +2,7 @@
 import os
 import re
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from django.contrib.auth import get_user_model
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
@@ -2483,6 +2484,17 @@ class VisualReview(StaticLiveServerTestCase):
     @override_settings(INVITE_REQUEST_RECIPIENTS=["review@example.org"])
     def test_public_family_guides(self):
         with sync_playwright() as pw:
+            with TemporaryDirectory() as profile:
+                with pw.chromium.launch_persistent_context(
+                    profile, executable_path=os.getenv("PLAYWRIGHT_CHROME_PATH")
+                ) as install_context:
+                    page = install_context.pages[0]
+                    page.goto(self.live_server_url)
+                    manifest = page.locator('link[rel="manifest"]')
+                    expect(manifest).to_have_attribute("href", "/manifest.webmanifest")
+                    cdp = install_context.new_cdp_session(page)
+                    self.assertEqual(cdp.send("Page.getInstallabilityErrors")["installabilityErrors"], [])
+
             browser = pw.chromium.launch(executable_path=os.getenv("PLAYWRIGHT_CHROME_PATH"))
             for width in (375, 1200):
                 for theme in ("light", "dark"):
@@ -2499,6 +2511,9 @@ class VisualReview(StaticLiveServerTestCase):
                         page.locator(".guide-topic summary").first.click()
                         self.capture(page, "curriculum")
                         page.get_by_role("link", name="How it works", exact=True).click()
+                        page.get_by_role("link", name="Play & watch", exact=True).click()
+                        expect(page.get_by_text("To install the family site", exact=False)).to_be_visible()
+                        self.capture(page, "family-install")
                         page.get_by_role("link", name="Read progress", exact=True).click()
                         expect(page.locator("#progress h2")).to_be_in_viewport()
                         self.capture(page, "parent-guide")

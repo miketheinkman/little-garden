@@ -1,7 +1,7 @@
 {% load static social %}<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-{% if request.garden_device %}<link rel="manifest" href="{% url 'manifest' %}"><meta name="theme-color" content="#28563e">{% endif %}
+{% include "app_manifest.html" %}
 <title>{% block title %}Little Garden{% endblock %}</title>
 <link rel="icon" href="{% static 'brand/book-sprout.svg' %}" type="image/svg+xml">
 <link rel="apple-touch-icon" href="{% static 'brand/apple-touch-icon.png' %}">

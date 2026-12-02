@@ -18,6 +18,7 @@ from django.core import signing
 from django.http import FileResponse, Http404, JsonResponse
 from django.middleware.csrf import rotate_token
 from django.shortcuts import get_object_or_404, redirect, render
+from django.templatetags.static import static
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
@@ -77,14 +78,31 @@ def worker(request):
     return FileResponse((settings.BASE_DIR / "static/learner-worker.js").open("rb"),content_type="text/javascript")
 
 
+def app_manifest(start):
+    return JsonResponse({
+        "id": start,
+        "start_url": start,
+        "scope": start,
+        "name": "Little Garden",
+        "short_name": "Little Garden",
+        "display": "standalone",
+        "background_color": "#f7f6ed",
+        "theme_color": "#28563e",
+        "icons": [
+            {"src": static(f"brand/icon-{size}.png"), "sizes": f"{size}x{size}", "type": "image/png"}
+            for size in (192, 512)
+        ],
+    }, content_type="application/manifest+json")
+
+
 @require_GET
 def manifest(request):
-    start = reverse("device_launch")
-    return JsonResponse({"id":start,"start_url":start,"scope":start,"name":"Little Garden",
-                         "short_name":"Little Garden","display":"standalone","background_color":"#f7f6ed",
-                         "theme_color":"#28563e","icons":[{"src":f"/static/brand/icon-{size}.png",
-                         "sizes":f"{size}x{size}","type":"image/png"} for size in (192,512)]},
-                        content_type="application/manifest+json")
+    return app_manifest(reverse("device_launch"))
+
+
+@require_GET
+def family_manifest(request):
+    return app_manifest(reverse("home"))
 
 
 def issue(device, public_key, now, expiry):

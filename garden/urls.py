@@ -12,6 +12,7 @@ from pilot.dashboard import dashboard, reopen_feedback, technical_dashboard
 
 urlpatterns = [
     path("", views.home, name="home"),
+    path("manifest.webmanifest", devices.family_manifest, name="manifest"),
     path("welcome/", TemplateView.as_view(template_name="welcome.html"), name="welcome"),
     path("preview/tier-promotion/", TemplateView.as_view(template_name="tier_preview.html"), name="tier_preview"),
     path("curriculum/", public_guides.curriculum, name="curriculum"),
