@@ -2359,6 +2359,37 @@ class VisualReview(StaticLiveServerTestCase):
                         self.capture(page,"larger-basket")
             browser.close()
 
+    def test_remove_all_queued_lessons(self):
+        from pilot.assignments import assign_lesson
+        child = Learner.objects.get(pk=self.child_id)
+        family = Client()
+        family.force_login(child.parent)
+        for width in (375, 1200):
+            for theme in ("light", "dark"):
+                rows = [assign_lesson(child, "keys-v2", variation) for variation in (0, 1)]
+                self.variant = f"clear-queue-{width}-{theme}"
+                with sync_playwright() as pw:
+                    browser = pw.chromium.launch(executable_path=os.getenv("PLAYWRIGHT_CHROME_PATH"))
+                    with browser.new_context(viewport={"width": width, "height": 820}, color_scheme=theme) as ctx:
+                        ctx.add_cookies([{"name": "sessionid", "value": family.cookies["sessionid"].value,
+                                          "url": self.live_server_url}])
+                        page = ctx.new_page()
+                        page.goto(self.live_server_url)
+                        card = page.locator(f'[data-learner="{child.pk}"]')
+                        card.locator(".learner-toggle").click()
+                        clear = card.get_by_role("button", name="Remove all", exact=True)
+                        clear.focus()
+                        self.capture(page, "filled")
+                        clear.press("Enter")
+                        if not card.locator(".family-card-body").is_visible():
+                            card.locator(".learner-toggle").click()
+                        expect(card.locator("[data-current-queue]")).to_have_text("Ready for a first lesson.")
+                        expect(clear).to_have_count(0)
+                        self.capture(page, "empty")
+                    browser.close()
+                self.assertEqual(child.assignment_set.filter(pk__in=[r.pk for r in rows],
+                                                             removed_at__isnull=False).count(), 2)
+
     def test_collapsed_cards_and_installed_gardens(self):
         from pilot.assignments import assign_lesson
         parent = get_user_model().objects.get(username="reviewer")

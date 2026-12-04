@@ -547,6 +547,8 @@ def manage(request, pk):
         except ValueError:
             return HttpResponseBadRequest("Choose an assignment from the queue.")
         child.assignment_set.filter(pk=row_id, completed=None, removed_at=None).update(removed_at=timezone.now())
+    elif action == "remove-all":
+        child.assignment_set.filter(completed=None, removed_at=None).update(removed_at=timezone.now())
     elif action == "first":
         row = get_object_or_404(child.assignment_set, pk=request.POST["row"], completed=None, removed_at=None)
         first = child.assignment_set.filter(completed=None, removed_at=None).first()
